@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Windowsアプリ モック</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #5b8fd9, #8e6fd1); font-family: "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+  }
+  .window {
+    width: 720px; background: #f3f3f3; border-radius: 8px; overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,.4); border: 1px solid rgba(0,0,0,.25);
+  }
+  .titlebar { display: flex; align-items: center; height: 36px; background: #fff; font-size: 12px; padding-left: 12px; user-select: none; }
+  .titlebar .icon { width: 14px; height: 14px; background: #0067c0; border-radius: 3px; margin-right: 8px; }
+  .titlebar .title { flex: 1; }
+  .titlebar .ctl { width: 46px; height: 36px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  .titlebar .ctl:hover { background: #e5e5e5; }
+  .titlebar .ctl.close:hover { background: #c42b1c; color: #fff; }
+  .content { padding: 20px 24px 12px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: #666; font-size: 13px; margin-bottom: 16px; }
+  .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  button {
+    font: inherit; font-size: 14px; padding: 7px 22px; border-radius: 4px; cursor: pointer;
+    border: 1px solid #d0d0d0; background: #fbfbfb; color: #1a1a1a;
+  }
+  button:hover:not(:disabled) { background: #f0f0f0; }
+  button.primary { background: #0067c0; border-color: #0067c0; color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #1975c5; }
+  button:disabled { opacity: .5; cursor: default; }
+  .state { margin-left: auto; font-size: 13px; color: #444; }
+  .progress-wrap { margin-bottom: 16px; }
+  .progress-head { display: flex; justify-content: space-between; font-size: 12px; color: #555; margin-bottom: 6px; }
+  .bar { height: 6px; background: #ddd; border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: #0067c0; transition: width .3s; }
+  .bar.error > div { background: #c42b1c; }
+  .bar.done > div { background: #107c10; }
+  .steps { background: #fff; border: 1px solid #e0e0e0; border-radius: 6px; }
+  .step { display: flex; align-items: center; padding: 11px 14px; border-bottom: 1px solid #eee; font-size: 14px; }
+  .step:last-child { border-bottom: none; }
+  .badge { width: 22px; height: 22px; border-radius: 50%; margin-right: 12px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; background: #bbb; flex: none; }
+  .step .name { flex: 1; }
+  .step .time { color: #888; font-size: 12px; margin-right: 14px; font-variant-numeric: tabular-nums; }
+  .step .status { font-size: 12px; min-width: 64px; text-align: center; padding: 2px 10px; border-radius: 10px; background: #eee; color: #666; }
+  .step.running { background: #f0f6fd; }
+  .step.running .badge { background: transparent; border: 3px solid #cde; border-top-color: #0067c0; animation: spin .8s linear infinite; }
+  .step.running .status { background: #d8e9f8; color: #0067c0; }
+  .step.done .badge { background: #107c10; }
+  .step.done .status { background: #dff3df; color: #107c10; }
+  .step.error .badge { background: #c42b1c; }
+  .step.error .status { background: #fde7e5; color: #c42b1c; }
+  .step.skipped .status { color: #999; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .statusbar { display: flex; justify-content: space-between; padding: 6px 14px; font-size: 12px; color: #555; background: #ebebeb; border-top: 1px solid #ddd; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <div class="icon"></div><div class="title">データ処理ツール</div>
+    <div class="ctl">&#x2014;</div><div class="ctl">&#x25A1;</div><div class="ctl close">&#x2715;</div>
+  </div>
+  <div class="content">
+    <h1>データ同期</h1>
+    <div class="sub">「実行」を押すと、以下のステップを順番に処理します。</div>
+    <div class="toolbar">
+      <button class="primary" id="run">▶ 実行</button>
+      <button id="reset" disabled>リセット</button>
+      <label style="font-size:13px;color:#444"><input type="checkbox" id="fail"> 3番目でエラーを発生させる</label>
+      <div class="state" id="state">待機中</div>
+    </div>
+    <div class="progress-wrap">
+      <div class="progress-head"><span id="ptext">0 / 5 ステップ</span><span id="ppct">0%</span></div>
+      <div class="bar" id="bar"><div></div></div>
+    </div>
+    <div class="steps" id="steps"></div>
+  </div>
+  <div class="statusbar"><span id="msg">準備完了</span><span>v1.0.0</span></div>
+</div>
+
+<script>
+const STEPS = ["設定ファイルの読み込み", "サーバーへ接続", "データの取得", "変換・検証", "結果の保存"];
+const LABEL = { waiting: "待機中", running: "実行中", done: "完了", error: "エラー", skipped: "スキップ" };
+const ICON = { waiting: "", running: "", done: "✓", error: "!", skipped: "–" };
+const $ = id => document.getElementById(id);
+let running = false;
+
+function render() {
+  $("steps").innerHTML = STEPS.map((n, i) => `
+    <div class="step waiting" id="s${i}">
+      <div class="badge"></div><div class="name">${i + 1}. ${n}</div>
+      <div class="time">--</div><div class="status">${LABEL.waiting}</div>
+    </div>`).join("");
+}
+function setStep(i, st, time) {
+  const el = $("s" + i);
+  el.className = "step " + st;
+  el.querySelector(".badge").textContent = ICON[st];
+  el.querySelector(".status").textContent = LABEL[st];
+  if (time !== undefined) el.querySelector(".time").textContent = time;
+}
+function setProgress(done, cls = "") {
+  const pct = Math.round(done / STEPS.length * 100);
+  $("bar").className = "bar " + cls;
+  $("bar").firstElementChild.style.width = pct + "%";
+  $("ptext").textContent = `${done} / ${STEPS.length} ステップ`;
+  $("ppct").textContent = pct + "%";
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function run() {
+  running = true; $("run").disabled = true; $("reset").disabled = true; render(); setProgress(0);
+  $("state").textContent = "実行中…"; $("msg").textContent = "処理を開始しました";
+  for (let i = 0; i < STEPS.length; i++) {
+    setStep(i, "running"); $("msg").textContent = STEPS[i] + "…";
+    const t0 = performance.now();
+    await sleep(900 + Math.random() * 900);
+    const sec = ((performance.now() - t0) / 1000).toFixed(1) + " s";
+    if ($("fail").checked && i === 2) {
+      setStep(i, "error", sec);
+      for (let j = i + 1; j < STEPS.length; j++) setStep(j, "skipped");
+      setProgress(i, "error"); $("state").textContent = "エラーで停止";
+      $("msg").textContent = "エラー: データの取得に失敗しました";
+      return finish();
+    }
+    setStep(i, "done", sec); setProgress(i + 1);
+  }
+  setProgress(STEPS.length, "done"); $("state").textContent = "完了"; $("msg").textContent = "すべての処理が完了しました";
+  finish();
+}
+function finish() { running = false; $("run").disabled = false; $("reset").disabled = false; }
+
+$("run").onclick = run;
+$("reset").onclick = () => { render(); setProgress(0); $("state").textContent = "待機中"; $("msg").textContent = "準備完了"; $("reset").disabled = true; };
+render();
+</script>
+</body>
+</html>
